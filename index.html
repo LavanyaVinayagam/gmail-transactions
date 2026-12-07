@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Transactions</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2H3V6Zm0 4h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8Zm3 5v2h5v-2H6Z"/></svg>
+      <span>Transactions</span>
+    </div>
+    <div class="top-actions">
+      <span id="userEmail" class="muted small"></span>
+      <button id="settingsBtn" class="ghost" title="Settings">Settings</button>
+      <button id="signOutBtn" class="ghost hidden">Disconnect</button>
+    </div>
+  </header>
+
+  <!-- Connect screen -->
+  <section id="connectView" class="connect">
+    <div class="connect-card">
+      <h1>See your transactions from Gmail</h1>
+      <p class="muted">Connect your Gmail account (read-only). The app finds bank, card, UPI and wallet alert emails
+        and lists every debit and credit, both recent and old.</p>
+      <button id="connectBtn" class="primary big">
+        <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
+        Connect Gmail
+      </button>
+      <button id="demoBtn" class="link">or try it with sample data</button>
+      <p id="connectError" class="error hidden"></p>
+      <p class="muted small">Only the <code>gmail.readonly</code> permission is requested. Emails are read directly
+        from your browser to Google; nothing is sent to or stored on any other server.</p>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <main id="appView" class="hidden">
+    <section class="toolbar">
+      <div class="ranges" role="tablist" aria-label="Date range">
+        <button data-range="7">7 days</button>
+        <button data-range="30" class="active">30 days</button>
+        <button data-range="90">3 months</button>
+        <button data-range="180">6 months</button>
+        <button data-range="365">1 year</button>
+        <button data-range="all">All time</button>
+        <button data-range="custom">Custom</button>
+      </div>
+      <div id="customRange" class="custom hidden">
+        <label>From <input type="date" id="fromDate" /></label>
+        <label>To <input type="date" id="toDate" /></label>
+        <button id="applyCustom" class="primary">Apply</button>
+      </div>
+    </section>
+
+    <section class="cards">
+      <div class="card"><div class="label">Money out</div><div id="sumDebit" class="value debit">–</div></div>
+      <div class="card"><div class="label">Money in</div><div id="sumCredit" class="value credit">–</div></div>
+      <div class="card"><div class="label">Net</div><div id="sumNet" class="value">–</div></div>
+      <div class="card"><div class="label">Transactions</div><div id="sumCount" class="value">–</div></div>
+    </section>
+
+    <section class="filters">
+      <input id="search" type="search" placeholder="Search merchant, bank, account, amount…" />
+      <select id="typeFilter" aria-label="Type">
+        <option value="all">All types</option>
+        <option value="debit">Money out</option>
+        <option value="credit">Money in</option>
+      </select>
+      <select id="sortBy" aria-label="Sort">
+        <option value="date-desc">Newest first</option>
+        <option value="date-asc">Oldest first</option>
+        <option value="amt-desc">Largest amount</option>
+        <option value="amt-asc">Smallest amount</option>
+      </select>
+      <button id="refreshBtn" class="ghost">Refresh</button>
+      <button id="exportBtn" class="ghost">Export CSV</button>
+    </section>
+
+    <div id="status" class="status"></div>
+
+    <section class="list-wrap">
+      <table class="tx">
+        <thead>
+          <tr><th>Date</th><th>Description</th><th class="hide-sm">From</th><th class="hide-sm">Account</th><th class="num">Amount</th></tr>
+        </thead>
+        <tbody id="txBody"></tbody>
+      </table>
+      <div id="empty" class="empty hidden">No transaction emails found for this range.</div>
+    </section>
+
+    <div class="more">
+      <button id="loadMoreBtn" class="ghost hidden">Load older transactions</button>
+    </div>
+  </main>
+
+  <!-- Settings dialog -->
+  <dialog id="settingsDlg">
+    <form method="dialog" class="dlg">
+      <h2>Settings</h2>
+      <label>Google OAuth Client ID
+        <input id="clientIdInput" placeholder="1234-abc.apps.googleusercontent.com" />
+      </label>
+      <label>Gmail search used to find transaction emails
+        <textarea id="queryInput" rows="4"></textarea>
+      </label>
+      <p class="muted small">Uses normal Gmail search syntax. The date range is added automatically.</p>
+      <div class="dlg-actions">
+        <button value="reset" id="resetQuery" class="ghost" type="button">Reset search</button>
+        <button value="cancel" class="ghost">Cancel</button>
+        <button value="save" id="saveSettings" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
