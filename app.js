@@ -12,6 +12,12 @@
     '"payment successful" "you paid" "you have paid" "received payment" UPI txn "money sent"} ' +
     "-category:promotions -in:spam -in:trash";
   const PAGE_SIZE = 50;
+  // Axis alerts come from axisbank.com and, since the RBI .bank.in move, axis.bank.in.
+  const BANKS = {
+    all: { query: "", match: () => true },
+    axis: { query: "from:(axisbank.com OR axis.bank.in OR axisbank.co.in)", match: (s) => /axis/i.test(s) },
+  };
+  const bank = () => BANKS[$("bankFilter").value] || BANKS.all;
   const CONCURRENCY = 8;
 
   // ---------- small helpers ----------
@@ -137,7 +143,7 @@
   const CUR_BEFORE = "(₹|(?<![a-z])rs\\.?|(?<![a-z])inr|us\\$|\\$|(?<![a-z])usd|€|(?<![a-z])eur|£|(?<![a-z])gbp)";
   const CUR_AFTER = "(inr|rs|usd|eur|gbp)(?![a-z])";
   const AMOUNT_RE = new RegExp(`${CUR_BEFORE}\\s*${NUM}|${NUM}\\s*${CUR_AFTER}`, "gi");
-  const DEBIT_RE = /\b(debited|used\s+(?:for|at)|transaction\s+of|txn\s+of|debit(?!\s*card)|spent|paid|withdrawn|withdrawal|purchase[ds]?|sent|charged|deducted|transferred\s+to|payment\s+of|dr\b)/gi;
+  const DEBIT_RE = /\b(debited|used\s+(?:for|at)|using\s+your\s+(?:card|credit|debit)|transaction\s+alert|transaction\s+of|txn\s+of|debit(?!\s*card)|spent|paid|withdrawn|withdrawal|purchase[ds]?|sent|charged|deducted|transferred\s+to|payment\s+of|dr\b)/gi;
   const CREDIT_RE = /\b(credited|credit(?!\s*card|\s*limit|\s*score)|received|refund(?:ed)?|deposited|cashback|reversed|reversal|cr\b)/gi;
   const BALANCE_BEFORE = /(bal(?:ance)?|limit|avl|available|outstanding|minimum|min\.?\s*due|total\s+due|due)[^0-9]{0,22}$/i;
   const MERCHANT_STOP = /^(rs|inr|usd|eur|gbp|neft|imps|rtgs|upi|vpa|your|you|the|a|an|a\/c|ac|account|acct|card|bank|us|our|this|it|beneficiary|mobile|registered)\b/i;
@@ -159,6 +165,23 @@
     let best = Infinity;
     for (const m of matches) best = Math.min(best, Math.abs(m.index - idx));
     return best;
+  }
+
+  const CHANNEL = /^(upi|imps|neft|rtgs|ach|nach|ecs|pos|ecom|atm|atw|nfs|mb|ib|inb|cms|brn|clg|mmt|p2a|p2m|p2p|cr|dr|tpt|bil|onl|billpay|ift|mandate|collect|pay|payment|na)$/i;
+  const BANKISH = /\b(bank|bk|ltd bank)\b|^(hdfc|icici|sbi|axis|kotak|yes|idfc|pnb|bob|canara|federal|indusind|paytm|airtel)(\s|$)/i;
+
+  // Axis (and many other banks) put "Info: UPI/P2M/434012345678/SWIGGY LIMITED/..." or "Merchant Name: X" in alerts.
+  function infoMerchant(text) {
+    const m = text.match(/\bmerchant\s+name\s*[:\-]\s*([^\n]{2,60}?)(?=\s*(?:\n|axis bank|date|time|amount|available|$))/i);
+    if (m && /[a-z]/i.test(m[1])) return m[1].trim();
+    const info = text.match(/\b(?:transaction\s+)?info(?:rmation)?\s*[:\-]+\s*([A-Za-z]{2,8}\/[^\s\n]*(?:[ ][^\s\n/]+)*(?:\/[^\n]*)?)/i);
+    if (!info) return "";
+    const segs = info[1].split("/").map((x) => x.trim()).filter(Boolean);
+    for (const seg of segs.slice(1)) {
+      if (CHANNEL.test(seg) || !/[a-z]{2}/i.test(seg) || /^[A-Z0-9]*\d{5,}[A-Z0-9]*$/i.test(seg) || BANKISH.test(seg)) continue;
+      return seg.replace(/(\.\s|\s+(?:on|dated|at|avl|avail|available|bal|ref)\b).*$/i, "").replace(/\.$/, "");
+    }
+    return "";
   }
 
   function parseTransaction(msg) {
@@ -194,13 +217,13 @@
     const type = dC < dD ? "credit" : "debit";
 
     // Merchant / counterparty
-    let merchant = "";
-    const vpa = text.match(/\bVPA\s*:?\s*([\w.\-]+@[\w.]+)/i) || text.match(/\b([\w.\-]{3,}@(?:ok\w+|ybl|ibl|axl|paytm|upi|apl|icici|hdfcbank|sbi|axisbank|kotak|yesbank|freecharge|jupiteraxis|fbl|ptyes|ptaxis|pthdfc|ptsbi))\b/i);
+    let merchant = infoMerchant(text);
+    const vpa =text.match(/\bVPA\s*:?\s*([\w.\-]+@[\w.]+)/i) || text.match(/\b([\w.\-]{3,}@(?:ok\w+|ybl|ibl|axl|paytm|upi|apl|icici|hdfcbank|sbi|axisbank|kotak|yesbank|freecharge|jupiteraxis|fbl|ptyes|ptaxis|pthdfc|ptsbi))\b/i);
     const named = allMatches(
       /\b(?:at|to|towards|from|by|on account of|for)\s+([A-Za-z0-9][A-Za-z0-9&.'*_\- ]{1,40}?)(?=\s+(?:on|via|ref|upi|for|using|with|at|dated|avl|avail|txn|is|has|was|and|from|towards|info)\b|\s*[.,;:(\n]|\s+\d|$)/gi,
       text
     ).filter((m) => !MERCHANT_STOP.test(m[1].trim()) && /[a-z]/i.test(m[1]));
-    if (named.length) {
+    if (!merchant && named.length) {
       named.sort((a, b) => Math.abs(a.index - amt.idx) - Math.abs(b.index - amt.idx));
       merchant = named[0][1].trim();
     }
@@ -208,7 +231,7 @@
     if (!merchant) merchant = subject.replace(/^(re|fwd?):\s*/i, "").slice(0, 70) || fromName;
 
     const acct =
-      text.match(/(?:a\/c|acct|account|card)[^0-9\n]{0,25}?[xX*]+\s*-?(\d{3,4})\b/i) ||
+      text.match(/(?:a\/c|acct|account|card)[^0-9]{0,25}?[xX*]+\s*-?(\d{3,4})\b/i) ||
       text.match(/ending\s*(?:with|in)?\s*[xX*]*(\d{4})\b/i) ||
       text.match(/(?:a\/c|account|card)\s*(?:no\.?)?\s*[xX*]{2,}(\d{2,4})/i);
 
@@ -239,7 +262,7 @@
     } else if (days !== "all") {
       const d = new Date(); d.setDate(d.getDate() - days); parts.push(`after:${ymd(d)}`);
     }
-    return `${baseQuery()} ${parts.join(" ")}`.trim();
+    return `${bank().query} ${baseQuery()} ${parts.join(" ")}`.trim();
   }
 
   async function pool(items, n, fn) {
@@ -299,7 +322,7 @@
       ["Airtel Prepaid", "airtel@paytm", 299, 999], ["Indian Oil Petrol", "", 500, 3000], ["Flipkart", "", 399, 12000],
       ["Apollo Pharmacy", "apollo@okhdfcbank", 120, 1800], ["BESCOM Electricity", "", 900, 2600], ["IRCTC", "", 450, 3800],
     ];
-    const banks = [["HDFC Bank InstaAlerts", "4821"], ["ICICI Bank", "1097"], ["SBI Card", "7734"]];
+    const banks = [["HDFC Bank InstaAlerts", "4821"], ["ICICI Bank", "1097"], ["SBI Card", "7734"], ["Axis Bank Alerts", "5530"]];
     const out = []; let seed = 42;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     const now = Date.now();
@@ -341,6 +364,8 @@
       txs = state.ids.filter((id) => !seen.has(id) && seen.add(id)).map((id) => state.cache.get(id)).filter(Boolean);
     }
     const q = $("search").value.trim().toLowerCase();
+    const b = bank();
+    txs = txs.filter((t) => b.match(`${t.from} ${t.fromEmail}`));
     const type = $("typeFilter").value;
     if (type !== "all") txs = txs.filter((t) => t.type === type);
     if (q) txs = txs.filter((t) =>
@@ -530,6 +555,8 @@
   });
   $("exportBtn").addEventListener("click", exportCsv);
   ["search", "typeFilter", "sortBy"].forEach((id) => $(id).addEventListener("input", render));
+  // A different bank means a different Gmail search, so reload (demo data just re-filters).
+  $("bankFilter").addEventListener("change", () => (state.demo ? render() : load(true)));
   $("txBody").addEventListener("click", (e) => {
     if (e.target.closest("a")) return;
     const row = e.target.closest("tr.row");
