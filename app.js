@@ -1,5 +1,7 @@
 /* Gmail Transactions viewer — runs entirely in the browser.
- * Auth: Google Identity Services token client, scope gmail.readonly.
+ * Auth: the first "Connect Gmail" uses a Google Identity Services code client (popup); the server
+ * (google.js) keeps the refresh token for the signed-in user and hands out fresh access tokens,
+ * so later visits connect automatically. Scope: gmail.readonly.
  * Data: Gmail REST API (messages.list + messages.get), parsed client-side.
  */
 (() => {
@@ -40,8 +42,7 @@
   // ---------- state ----------
   const state = {
     token: null,
-    tokenClient: null,
-    pendingToken: null,
+    server: null,           // /api/gmail/status: { username, gmail, connected, email, clientId, scope }
     email: "",
     demo: false,
     range: { days: 30, from: null, to: null },
@@ -53,7 +54,7 @@
     openId: null,
   };
 
-  const clientId = () => store.get("tx.clientId") || (window.APP_CONFIG && window.APP_CONFIG.GOOGLE_CLIENT_ID) || "";
+  const clientId = () => (state.server && state.server.clientId) || (window.APP_CONFIG && window.APP_CONFIG.GOOGLE_CLIENT_ID) || "";
   const baseQuery = () => store.get("tx.query") || DEFAULT_QUERY;
 
   // ---------- auth ----------
@@ -68,28 +69,34 @@
     });
   }
 
-  async function requestToken(prompt) {
+  async function server(action, body = {}) {
+    const res = await fetch(`/api/gmail/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (res.status === 401) { location.replace("/login"); throw new Error("Signed out."); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || "Server error."); e.reconnect = !!data.reconnect; throw e; }
+    return data;
+  }
+
+  // One-time Google consent: returns an authorization code that the server exchanges for lasting access.
+  async function getAuthCode() {
     await waitForGis();
-    if (!state.tokenClient) {
-      state.tokenClient = google.accounts.oauth2.initTokenClient({
+    return new Promise((resolve, reject) => {
+      google.accounts.oauth2.initCodeClient({
         client_id: clientId(),
         scope: SCOPE,
-        callback: (resp) => {
-          const p = state.pendingToken; state.pendingToken = null;
-          if (!p) return;
-          if (resp.error) p.reject(new Error(resp.error_description || resp.error));
-          else { state.token = resp.access_token; p.resolve(resp.access_token); }
-        },
-        error_callback: (err) => {
-          const p = state.pendingToken; state.pendingToken = null;
-          if (p) p.reject(new Error(err && err.type === "popup_closed" ? "Sign-in window was closed." : (err && err.message) || "Sign-in failed."));
-        },
-      });
-    }
-    return new Promise((resolve, reject) => {
-      state.pendingToken = { resolve, reject };
-      state.tokenClient.requestAccessToken({ prompt });
+        ux_mode: "popup",
+        login_hint: (state.server && state.server.gmail) || undefined,
+        select_account: !(state.server && state.server.gmail),
+        callback: (resp) => (resp.error ? reject(new Error(resp.error_description || resp.error)) : resolve(resp.code)),
+        error_callback: (err) => reject(new Error(err && err.type === "popup_closed" ? "Sign-in window was closed." : (err && err.message) || "Sign-in failed.")),
+      }).requestCode();
     });
+  }
+
+  async function refreshToken() {
+    const t = await server("token");
+    state.token = t.access_token;
+    state.email = t.email;
   }
 
   async function api(path, params = {}, retried = false) {
@@ -97,7 +104,7 @@
     Object.entries(params).forEach(([k, v]) => v != null && v !== "" && url.searchParams.set(k, v));
     const res = await fetch(url, { headers: { Authorization: `Bearer ${state.token}` } });
     if (res.status === 401 && !retried) {
-      await requestToken("");            // token expired (~1h) — refresh silently
+      await refreshToken();              // token expired (~1h) — the server gets a new one
       return api(path, params, true);
     }
     if (res.status === 429 && !retried) {
@@ -469,7 +476,40 @@
     $("signOutBtn").textContent = state.demo ? "Exit demo" : "Disconnect";
     $("userEmail").textContent = state.demo ? "Sample data" : state.email;
   }
+
+  // On page load: if this account already linked Gmail, go straight to the transactions.
+  async function start() {
+    try {
+      state.server = await server("status");
+      $("accountName").textContent = state.server.username;
+      if (state.server.admin) {
+        const n = state.server.pendingApprovals;
+        $("adminLink").textContent = n ? `Admin (${n} waiting)` : "Admin";
+        $("adminLink").classList.remove("hidden");
+      }
+      if (state.server.connected) {
+        setStatus("Connecting to Gmail…");
+        await refreshToken();
+        showApp();
+        return load(true);
+      }
+    } catch (e) {
+      if (!e.reconnect) { $("connectError").textContent = e.message; $("connectError").classList.remove("hidden"); }
+      if (state.server) state.server.connected = false;
+    }
+    setStatus("");
+    showConnect();
+  }
   function showConnect() {
+    const s = state.server;
+    const waiting = !!s && !s.approved;
+    $("connectHint").textContent = waiting
+      ? `Your account is waiting for the admin to allow ${s.gmail}. You'll be able to connect Gmail once you're approved. Refresh this page to check.`
+      : s && s.gmail
+        ? `Connect ${s.gmail} once. After that, this account opens your transactions straight away.`
+        : "Connect your Gmail once. After that, this account opens your transactions straight away.";
+    $("connectHint").classList.toggle("waiting", waiting);
+    $("connectBtn").disabled = waiting;
     $("appView").classList.add("hidden");
     $("connectView").classList.remove("hidden");
     $("signOutBtn").classList.add("hidden");
@@ -479,12 +519,13 @@
   async function connect() {
     const err = $("connectError");
     err.classList.add("hidden");
-    if (!clientId()) { openSettings("Add your Google OAuth Client ID first (see README.md)."); return; }
+    if (!clientId()) { err.textContent = "Google sign-in is not configured on the server."; err.classList.remove("hidden"); return; }
     $("connectBtn").disabled = true;
     try {
-      await requestToken("consent");
-      const profile = await api("/profile");
-      state.email = profile.emailAddress;
+      const t = await server("connect", { code: await getAuthCode() });
+      state.token = t.access_token;
+      state.email = t.email;
+      state.server = { ...state.server, connected: true, email: t.email, gmail: (state.server && state.server.gmail) || t.email };
       state.demo = false;
       showApp();
       load(true);
@@ -492,12 +533,17 @@
       err.textContent = e.message;
       err.classList.remove("hidden");
     } finally {
-      $("connectBtn").disabled = false;
+      $("connectBtn").disabled = !!(state.server && !state.server.approved);
     }
   }
 
-  function disconnect() {
-    if (!state.demo && state.token && window.google) google.accounts.oauth2.revoke(state.token, () => {});
+  // Unlinks Gmail from this account (the next visit will ask to connect again).
+  async function disconnect() {
+    if (!state.demo) {
+      if (!confirm("Disconnect Gmail from this account? You will need to connect it again to see transactions.")) return;
+      try { await server("disconnect"); } catch {}
+      if (state.server) state.server.connected = false;
+    }
     state.loadSeq++;
     Object.assign(state, { token: null, email: "", demo: false, ids: [], nextPageToken: null, loading: false, openId: null });
     state.cache.clear();
@@ -506,7 +552,6 @@
   }
 
   function openSettings(note) {
-    $("clientIdInput").value = clientId();
     $("queryInput").value = baseQuery();
     if (note) { $("connectError").textContent = note; $("connectError").classList.remove("hidden"); }
     $("settingsDlg").showModal();
@@ -522,8 +567,6 @@
   $("resetQuery").addEventListener("click", () => ($("queryInput").value = DEFAULT_QUERY));
   $("settingsDlg").addEventListener("close", () => {
     if ($("settingsDlg").returnValue !== "save") return;
-    const newId = $("clientIdInput").value.trim();
-    if (newId !== clientId()) { store.set("tx.clientId", newId || null); state.tokenClient = null; }
     const q = $("queryInput").value.trim();
     const changed = (q || DEFAULT_QUERY) !== baseQuery();
     store.set("tx.query", q && q !== DEFAULT_QUERY ? q : null);
@@ -554,6 +597,12 @@
     load(true);
   });
   $("exportBtn").addEventListener("click", exportCsv);
+  // Site logout. Gmail stays linked to the account (server-side), so the next login opens straight away.
+  $("logoutBtn").addEventListener("click", async () => {
+    state.token = null;
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch {}
+    location.replace("/login");
+  });
   ["search", "typeFilter", "sortBy"].forEach((id) => $(id).addEventListener("input", render));
   // A different bank means a different Gmail search, so reload (demo data just re-filters).
   $("bankFilter").addEventListener("change", () => (state.demo ? render() : load(true)));
@@ -565,6 +614,8 @@
     render();
   });
   $("toDate").max = $("fromDate").max = new Date().toISOString().slice(0, 10);
+
+  start();
 
   // Expose the parser for quick testing in the console / Node.
   window.__parseTransaction = parseTransaction;

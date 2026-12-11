@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sign in · Transactions</title>
+  <style>
+    :root { --bg:#f6f7f9; --card:#fff; --text:#16191d; --muted:#646b75; --border:#dfe3e8; --accent:#1a73e8; --accent-text:#fff; --error:#c62828; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#111316; --card:#1a1d21; --text:#e8eaed; --muted:#9aa0a8; --border:#2c3036; --accent:#8ab4f8; --accent-text:#0b1b33; --error:#f28b82; } }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:16px; background:var(--bg); color:var(--text);
+      font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .card { width:100%; max-width:380px; background:var(--card); border:1px solid var(--border); border-radius:14px; padding:28px; }
+    h1 { font-size:22px; margin:0 0 4px; }
+    p { margin:0 0 18px; color:var(--muted); font-size:14px; }
+    label { display:block; font-size:13px; font-weight:600; margin:14px 0 6px; }
+    input { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--border); background:transparent; color:var(--text); font-size:16px; }
+    input:focus { outline:2px solid var(--accent); outline-offset:1px; }
+    #code { letter-spacing:4px; font-size:22px; text-align:center; font-variant-numeric:tabular-nums; }
+    button { width:100%; margin-top:20px; padding:12px; border:0; border-radius:9px; background:var(--accent); color:var(--accent-text); font-size:16px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:default; }
+    .link { background:none; color:var(--accent); font-weight:500; margin-top:10px; padding:6px; }
+    .error { color:var(--error); font-size:14px; min-height:20px; margin:12px 0 0; }
+    .hidden { display:none; }
+    .switch { text-align:center; font-size:14px; color:var(--muted); margin:16px 0 0; }
+    .switch a { color:var(--accent); font-weight:600; text-decoration:none; }
+    .hint { font-weight:400; color:var(--muted); }
+    ol { margin:0 0 6px; padding-left:20px; font-size:14px; color:var(--muted); }
+    #qr { display:grid; place-items:center; margin:8px 0; }
+    #qr svg { width:200px; height:200px; background:#fff; border-radius:8px; }
+    .key { font:600 15px ui-monospace, Consolas, monospace; letter-spacing:1px; padding:10px; border:1px dashed var(--border);
+      border-radius:8px; text-align:center; user-select:all; word-break:break-all; }
+    .methods { display:grid; gap:8px; margin-top:6px; }
+    .method { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--border); border-radius:9px;
+      font-weight:400; margin:0; cursor:pointer; }
+    .method:has(input:checked) { border-color:var(--accent); outline:1px solid var(--accent); }
+    .method input { width:auto; margin:3px 0 0; }
+    .method small { display:block; color:var(--muted); font-size:12.5px; }
+    .method.off { opacity:.55; cursor:not-allowed; }
+    .code-input { letter-spacing:4px; font-size:22px !important; text-align:center; font-variant-numeric:tabular-nums; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <form id="pwForm" autocomplete="on">
+      <h1>Sign in</h1>
+      <p>Transactions is private. Sign in to continue.</p>
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required autofocus />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+      <button type="submit">Continue</button>
+      <p class="switch">New here? <a href="#signup" id="toSignup">Create an account</a></p>
+    </form>
+
+    <form id="signupForm" class="hidden" autocomplete="on">
+      <h1>Create an account</h1>
+      <p>Choose your login, and the Gmail address whose bank alerts you want to see.</p>
+      <label for="suUser">Username</label>
+      <input id="suUser" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9._\-]+" />
+      <label for="suPass">Password <span class="hint">(at least 8 characters)</span></label>
+      <input id="suPass" type="password" autocomplete="new-password" required minlength="8" />
+      <label for="suPass2">Confirm password</label>
+      <input id="suPass2" type="password" autocomplete="new-password" required minlength="8" />
+      <label for="suGmail">Gmail address</label>
+      <input id="suGmail" type="email" autocomplete="email" required placeholder="you@gmail.com" />
+      <label>How do you want to get your login code?</label>
+      <div class="methods">
+        <label class="method"><input type="radio" name="method" value="app" checked />
+          <span><b>Authenticator app</b><small>Google / Microsoft Authenticator etc. Works without signal.</small></span></label>
+        <label class="method" id="smsMethod"><input type="radio" name="method" value="sms" />
+          <span><b>SMS to my mobile</b><small id="smsMethodNote">A code is texted to you each time you log in.</small></span></label>
+      </div>
+      <label for="suPhone">Mobile number <span class="hint" id="phoneHint">(optional)</span></label>
+      <input id="suPhone" type="tel" autocomplete="tel" placeholder="+919876543210" />
+      <button type="submit">Continue</button>
+      <p class="switch">Already have an account? <a href="#signin" class="toSignin">Sign in</a></p>
+    </form>
+
+    <form id="enrollForm" class="hidden" autocomplete="off">
+      <h1 id="enrollTitle">Set up your code</h1>
+      <p id="smsEnrollHint" class="hidden"></p>
+      <ol id="appSteps">
+        <li>Open your authenticator app and tap <b>+</b>.</li>
+        <li>Scan this QR code, or choose “Enter a setup key” and type the key below.</li>
+        <li>Enter the code it shows for <b>Transactions</b>.</li>
+      </ol>
+      <div id="appSetup">
+        <div id="qr"></div>
+        <div id="setupKey" class="key"></div>
+        <p class="switch"><a id="otpLink" href="#">On this phone? Open in authenticator app</a></p>
+      </div>
+      <label for="enrollCode">Verification code</label>
+      <input id="enrollCode" class="code-input" inputmode="numeric" pattern="[0-9 ]*" maxlength="9" autocomplete="one-time-code" required />
+      <button type="submit">Create account</button>
+      <button type="button" id="resendSignup" class="link hidden">Send the SMS again</button>
+      <button type="button" class="link toSignin">Cancel</button>
+    </form>
+
+    <form id="codeForm" class="hidden" autocomplete="off">
+      <h1>Enter your code</h1>
+      <p id="codeHint">Open your authenticator app and enter the code shown for <b>Transactions</b>.</p>
+      <label for="code">Verification code</label>
+      <input id="code" inputmode="numeric" pattern="[0-9 ]*" maxlength="9" autocomplete="one-time-code" required />
+      <button type="submit">Verify</button>
+      <button type="button" id="smsBtn" class="link hidden">Send a code by SMS instead</button>
+      <button type="button" id="backBtn" class="link">Start over</button>
+    </form>
+
+    <p id="error" class="error" role="alert"></p>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let pending = null, smsToken = null;
+    async function post(path, body) {
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      return data;
+    }
+    function busy(form, on) { form.querySelectorAll("button,input").forEach((el) => (el.disabled = on)); }
+    function showError(msg) { $("error").textContent = msg || ""; }
+
+    $("pwForm").addEventListener("submit", async (e) => {
+      e.preventDefault(); showError(""); busy($("pwForm"), true);
+      try {
+        const r = await post("/api/auth/login", { username: $("username").value, password: $("password").value });
+        pending = r.pending; smsToken = r.smsToken || null;
+        $("smsBtn").classList.toggle("hidden", !r.sms);
+        if (r.method === "sms") {
+          $("codeHint").innerHTML = `We sent a code by SMS to <b>${r.sentTo}</b>. Enter it here.`;
+          $("smsBtn").textContent = "Send the SMS again";
+        } else {
+          $("codeHint").innerHTML = "Open your authenticator app and enter the code shown for <b>Transactions</b>.";
+          if (r.sms) $("smsBtn").textContent = `Send a code by SMS to ${r.sms}`;
+        }
+        $("pwForm").classList.add("hidden"); $("codeForm").classList.remove("hidden"); $("code").value = ""; $("code").focus();
+      } catch (err) { showError(err.message); $("password").value = ""; }
+      finally { busy($("pwForm"), false); }
+    });
+
+    $("codeForm").addEventListener("submit", async (e) => {
+      e.preventDefault(); showError(""); busy($("codeForm"), true);
+      try {
+        await post("/api/auth/verify", { pending, code: $("code").value, smsToken });
+        location.replace("/");
+      } catch (err) {
+        showError(err.message); $("code").value = ""; $("code").focus();
+        if (/expired\. Sign in/.test(err.message)) $("backBtn").click();
+      } finally { busy($("codeForm"), false); }
+    });
+
+    $("smsBtn").addEventListener("click", async () => {
+      showError(""); $("smsBtn").disabled = true;
+      try {
+        const r = await post("/api/auth/sms", { pending });
+        smsToken = r.smsToken;
+        $("codeHint").innerHTML = `We sent a code by SMS to <b>${r.sentTo}</b>. Enter it here.`;
+        $("code").focus();
+      } catch (err) { showError(err.message); }
+      finally { $("smsBtn").disabled = false; }
+    });
+
+    // ---- sign-up ----
+    let enroll = null, signupSms = null;
+    const method = () => document.querySelector('input[name="method"]:checked').value;
+    function onMethod() {
+      const sms = method() === "sms";
+      $("phoneHint").textContent = sms ? "(required, with country code)" : "(optional)";
+      $("suPhone").required = sms;
+    }
+    document.querySelectorAll('input[name="method"]').forEach((r) => r.addEventListener("change", onMethod));
+    post("/api/auth/options", {}).then((o) => {
+      if (o.smsAvailable) return;
+      const r = document.querySelector('input[value="sms"]');
+      r.disabled = true; $("smsMethod").classList.add("off");
+      $("smsMethodNote").textContent = "Not available yet — the admin hasn't set up SMS. Use the authenticator app for now.";
+    }).catch(() => {});
+    function show(id) {
+      ["pwForm", "codeForm", "signupForm", "enrollForm"].forEach((f) => $(f).classList.toggle("hidden", f !== id));
+      showError("");
+    }
+    $("toSignup").addEventListener("click", (e) => { e.preventDefault(); show("signupForm"); $("suUser").focus(); });
+    document.querySelectorAll(".toSignin").forEach((a) => a.addEventListener("click", (e) => {
+      e.preventDefault(); enroll = null; show("pwForm"); $("username").focus();
+    }));
+
+    async function submitSignup(e) {
+      if (e) e.preventDefault();
+      showError("");
+      if ($("suPass").value !== $("suPass2").value) return showError("The passwords don't match.");
+      busy($("signupForm"), true);
+      try {
+        const r = await post("/api/auth/signup", {
+          username: $("suUser").value, password: $("suPass").value, gmail: $("suGmail").value, phone: $("suPhone").value,
+          method: method(),
+        });
+        enroll = r.enroll; signupSms = r.smsToken || null;
+        const sms = r.method === "sms";
+        ["appSteps", "appSetup"].forEach((id) => $(id).classList.toggle("hidden", sms));
+        $("smsEnrollHint").classList.toggle("hidden", !sms);
+        $("resendSignup").classList.toggle("hidden", !sms);
+        $("enrollTitle").textContent = sms ? "Check your phone" : "Set up your code";
+        if (sms) $("smsEnrollHint").innerHTML = `We sent a code by SMS to <b>${r.sentTo}</b>. Enter it to create your account.`;
+        else { $("qr").innerHTML = r.qr || ""; $("setupKey").textContent = r.secret; $("otpLink").href = r.otpauth; }
+        show("enrollForm"); $("enrollCode").value = ""; $("enrollCode").focus();
+      } catch (err) { showError(err.message); }
+      finally { busy($("signupForm"), false); }
+    }
+    $("signupForm").addEventListener("submit", submitSignup);
+    $("resendSignup").addEventListener("click", () => submitSignup());
+
+    $("enrollForm").addEventListener("submit", async (e) => {
+      e.preventDefault(); showError(""); busy($("enrollForm"), true);
+      try {
+        await post("/api/auth/signup-verify", { enroll, code: $("enrollCode").value, smsToken: signupSms });
+        location.replace("/");
+      } catch (err) {
+        showError(err.message); $("enrollCode").value = ""; $("enrollCode").focus();
+      } finally { busy($("enrollForm"), false); }
+    });
+    if (location.hash === "#signup") show("signupForm");
+
+    $("backBtn").addEventListener("click", () => {
+      pending = smsToken = null;
+      $("codeForm").classList.add("hidden"); $("pwForm").classList.remove("hidden"); $("password").value = ""; $("password").focus();
+    });
+  </script>
+</body>
+</html>

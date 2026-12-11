@@ -1,0 +1,7 @@
+{
+  "name": "gmail-transactions",
+  "private": true,
+  "description": "Gmail bank-alert transactions viewer with login",
+  "scripts": { "start": "node serve.js" },
+  "dependencies": { "qrcode": "^1.5.4" }
+}

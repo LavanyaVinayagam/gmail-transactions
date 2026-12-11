@@ -15,26 +15,31 @@
       <span>Transactions</span>
     </div>
     <div class="top-actions">
+      <span class="small" title="Signed in to this site as">👤 <b id="accountName"></b></span>
       <span id="userEmail" class="muted small"></span>
+      <a id="adminLink" class="ghost hidden" href="/admin">Admin</a>
       <button id="settingsBtn" class="ghost" title="Settings">Settings</button>
       <button id="signOutBtn" class="ghost hidden">Disconnect</button>
+      <button id="logoutBtn" class="ghost" title="Log out of this site">Log out</button>
     </div>
   </header>
 
   <!-- Connect screen -->
-  <section id="connectView" class="connect">
+  <section id="connectView" class="connect hidden">
     <div class="connect-card">
       <h1>See your transactions from Gmail</h1>
       <p class="muted">Connect your Gmail account (read-only). The app finds bank, card, UPI and wallet alert emails
         and lists every debit and credit, both recent and old.</p>
+      <p id="connectHint"><b></b></p>
       <button id="connectBtn" class="primary big">
         <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>
         Connect Gmail
       </button>
       <button id="demoBtn" class="link">or try it with sample data</button>
       <p id="connectError" class="error hidden"></p>
-      <p class="muted small">Only the <code>gmail.readonly</code> permission is requested. Emails are read directly
-        from your browser to Google; nothing is sent to or stored on any other server.</p>
+      <p class="muted small">Only the <code>gmail.readonly</code> permission is requested. This site keeps an encrypted
+        Google access key for your account so you don't have to connect again; emails are read by your browser
+        straight from Google and are not stored. “Disconnect” removes the key.</p>
     </div>
   </section>
 
@@ -106,9 +111,6 @@
   <dialog id="settingsDlg">
     <form method="dialog" class="dlg">
       <h2>Settings</h2>
-      <label>Google OAuth Client ID
-        <input id="clientIdInput" placeholder="1234-abc.apps.googleusercontent.com" />
-      </label>
       <label>Gmail search used to find transaction emails
         <textarea id="queryInput" rows="4"></textarea>
       </label>

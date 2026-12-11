@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin · Transactions</title>
+  <style>
+    :root { --bg:#f6f7f9; --card:#fff; --text:#16191d; --muted:#646b75; --border:#dfe3e8; --accent:#1a73e8; --accent-text:#fff;
+      --error:#c62828; --ok:#1e7e34; --warn:#b26a00; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#111316; --card:#1a1d21; --text:#e8eaed; --muted:#9aa0a8; --border:#2c3036;
+      --accent:#8ab4f8; --accent-text:#0b1b33; --error:#f28b82; --ok:#81c995; --warn:#fdd663; } }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--border); background:var(--card); }
+    header h1 { font-size:18px; margin:0; flex:1; }
+    a { color:var(--accent); }
+    main { max-width:960px; margin:0 auto; padding:20px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px 20px; margin-bottom:18px; }
+    h2 { font-size:16px; margin:0 0 10px; }
+    ol { margin:0; padding-left:20px; color:var(--muted); }
+    ol b { color:var(--text); }
+    table { width:100%; border-collapse:collapse; }
+    th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+    th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+    .muted { color:var(--muted); font-size:13px; }
+    .pill { display:inline-block; font-size:12px; font-weight:600; padding:2px 8px; border-radius:99px; border:1px solid currentColor; }
+    .ok { color:var(--ok); } .warn { color:var(--warn); }
+    button { font:inherit; font-size:13px; font-weight:600; padding:6px 12px; border-radius:8px; cursor:pointer; border:1px solid var(--border);
+      background:transparent; color:var(--text); margin:2px 4px 2px 0; }
+    button.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
+    button.danger { color:var(--error); }
+    .gmail { font-weight:600; }
+    .error { color:var(--error); }
+    .empty { color:var(--muted); padding:16px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Admin · Users</h1>
+    <a href="/">← Back to transactions</a>
+  </header>
+  <main>
+    <section class="card">
+      <h2>How to let a new user connect Gmail</h2>
+      <ol>
+        <li>Copy the user's Gmail from the <b>Waiting for approval</b> list below.</li>
+        <li>Open <a id="testUsersLink" target="_blank" rel="noopener"><b>Google Cloud → Audience → Test users</b></a>,
+          click <b>+ Add users</b>, paste the Gmail and <b>Save</b>.</li>
+        <li>Come back here and click <b>Approve</b>. The user can now click “Connect Gmail”.</li>
+      </ol>
+      <p class="muted">OAuth client settings: <a id="clientLink" target="_blank" rel="noopener">Google Cloud → Clients → Transactions web client</a></p>
+    </section>
+
+    <section class="card">
+      <h2>Users</h2>
+      <p id="error" class="error" role="alert"></p>
+      <table>
+        <thead><tr><th>User</th><th>Gmail</th><th>Code by</th><th>Status</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>No users yet.</div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+    async function call(action, body = {}) {
+      const res = await fetch(`/api/admin/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401) { location.replace("/login"); throw new Error("Signed out."); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Something went wrong.");
+      return data;
+    }
+    function status(u) {
+      if (u.admin) return '<span class="pill ok">Admin</span>';
+      if (!u.approved) return '<span class="pill warn">Waiting for approval</span>';
+      return u.gmailConnected ? '<span class="pill ok">Approved · Gmail connected</span>' : '<span class="pill ok">Approved</span> <span class="muted">not connected yet</span>';
+    }
+    function actions(u) {
+      if (u.admin) return "";
+      const b = [];
+      if (!u.approved) b.push(`<button data-copy="${esc(u.gmail)}">Copy Gmail</button>`, `<button class="primary" data-act="approve" data-u="${esc(u.username)}">Approve</button>`);
+      else b.push(`<button data-act="revoke" data-u="${esc(u.username)}">Revoke</button>`);
+      b.push(`<button class="danger" data-act="delete" data-u="${esc(u.username)}">Delete</button>`);
+      return b.join("");
+    }
+    async function refresh() {
+      $("error").textContent = "";
+      try {
+        const { users, links } = await call("list");
+        $("testUsersLink").href = links.testUsers;
+        $("clientLink").href = links.client;
+        $("rows").innerHTML = users.map((u) => `<tr>
+          <td><b>${esc(u.username)}</b><div class="muted">${u.created ? new Date(u.created).toLocaleString() : ""}</div></td>
+          <td><span class="gmail">${esc(u.gmail || "—")}</span>${u.connectedAs && u.connectedAs !== u.gmail ? `<div class="muted">connected as ${esc(u.connectedAs)}</div>` : ""}</td>
+          <td>${u.method === "sms" ? `SMS<div class="muted">${esc(u.phone || "")}</div>` : "Authenticator app"}</td>
+          <td>${status(u)}</td>
+          <td>${actions(u)}</td></tr>`).join("");
+        $("empty").hidden = users.length > 0;
+      } catch (e) { $("error").textContent = e.message; }
+    }
+    $("rows").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.dataset.copy) {
+        try { await navigator.clipboard.writeText(btn.dataset.copy); btn.textContent = "Copied ✓"; } catch { prompt("Copy this Gmail:", btn.dataset.copy); }
+        return;
+      }
+      const { act, u } = btn.dataset;
+      const ask = {
+        approve: `Approve ${u}?\n\nOnly do this after adding their Gmail under Test users in Google Cloud, or Google will block them.`,
+        revoke: `Revoke ${u}? Their Gmail will be disconnected and they can't reconnect until approved again.`,
+        delete: `Delete the account ${u}? This can't be undone.`,
+      }[act];
+      if (!confirm(ask)) return;
+      btn.disabled = true;
+      try { await call(act, { username: u }); } catch (err) { $("error").textContent = err.message; }
+      refresh();
+    });
+    refresh();
+  </script>
+</body>
+</html>

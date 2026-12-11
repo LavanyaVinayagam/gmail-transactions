@@ -1,3 +1,16 @@
 serve.js
 README.md
 .env*
+Dockerfile
+nginx.conf
+.auth-setup*
+*.qr.png
+auth.js
+setup-auth.js
+login.html
+data/
+users.js
+google.js
+package-lock.json
+admin.js
+admin.html
