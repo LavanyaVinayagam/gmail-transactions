@@ -35,7 +35,7 @@ const fail = (status, error, extra) => ({ status, body: { error, ...extra } });
 
 // Each returns { status, body }. `username` is the signed-in site user.
 async function handle(action, input, username) {
-  const user = users.get(username);
+  const user = await users.get(username);
   if (!user) return fail(401, "Sign in first.");
   const c = creds();
 
@@ -43,7 +43,7 @@ async function handle(action, input, username) {
     const admin = users.isAdmin(user);
     return ok({ username: user.username, gmail: user.gmail, connected: !!(user.google && user.google.refresh),
       approved: users.isApproved(user), admin,
-      pendingApprovals: admin ? users.list().filter((u) => !users.isApproved(u)).length : 0,
+      pendingApprovals: admin ? (await users.list()).filter((u) => !users.isApproved(u)).length : 0,
       email: user.google ? user.google.email : null, clientId: process.env.GOOGLE_CLIENT_ID || null, scope: SCOPE });
   }
   if (!c) return fail(500, "Gmail linking is not set up on the server (GOOGLE_CLIENT_SECRET missing in .env).");
@@ -64,7 +64,7 @@ async function handle(action, input, username) {
     if (!t.refresh_token) {
       return fail(400, "Google did not grant lasting access. Remove “Transactions” at myaccount.google.com/permissions, then connect again.");
     }
-    users.update(user.username, { gmail: user.gmail || email, google: { refresh: users.seal(t.refresh_token), email } });
+    await users.update(user.username, { gmail: user.gmail || email, google: { refresh: users.seal(t.refresh_token), email } });
     return ok({ access_token: t.access_token, expires_in: t.expires_in, email });
   }
 
@@ -77,7 +77,7 @@ async function handle(action, input, username) {
       return ok({ access_token: t.access_token, expires_in: t.expires_in, email: user.google.email });
     } catch (e) {
       if (e.code === "invalid_grant") { // revoked by the user, password change, or 7-day limit while the Google app is in Testing
-        users.update(user.username, { google: null });
+        await users.update(user.username, { google: null });
         return fail(409, "Google access ended. Connect Gmail again.", { reconnect: true });
       }
       return fail(502, `Google error: ${e.message}`);
@@ -90,7 +90,7 @@ async function handle(action, input, username) {
       try { await fetch("https://oauth2.googleapis.com/revoke", { method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: refresh }) }); } catch {}
     }
-    users.update(user.username, { google: null });
+    await users.update(user.username, { google: null });
     return ok({ ok: true });
   }
   return fail(404, "Unknown action");

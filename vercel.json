@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "buildCommand": null,
+  "outputDirectory": "public",
+  "functions": {
+    "api/handler.js": { "includeFiles": "{index.html,app.js,styles.css,config.js,login.html,admin.html}" }
+  },
+  "rewrites": [
+    { "source": "/", "destination": "/api/handler?__p=/" },
+    { "source": "/:path*", "destination": "/api/handler?__p=/:path*" }
+  ],
   "headers": [
     {
       "source": "/(.*)",
@@ -10,7 +18,7 @@
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains" },
-        { "key": "Cache-Control", "value": "no-cache" }
+        { "key": "Cache-Control", "value": "no-store" }
       ]
     }
   ]

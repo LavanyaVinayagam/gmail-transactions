@@ -2,6 +2,11 @@
   "name": "gmail-transactions",
   "private": true,
   "description": "Gmail bank-alert transactions viewer with login",
-  "scripts": { "start": "node serve.js" },
-  "dependencies": { "qrcode": "^1.5.4" }
+  "scripts": {
+    "start": "node serve.js"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "qrcode": "^1.5.4"
+  }
 }

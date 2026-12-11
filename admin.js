@@ -20,21 +20,21 @@ const view = (u) => ({
 
 // Each returns { status, body }. `username` is the signed-in site user.
 async function handle(action, input, username) {
-  const me = users.get(username);
+  const me = await users.get(username);
   if (!me) return { status: 401, body: { error: "Sign in first." } };
   if (!users.isAdmin(me)) return { status: 403, body: { error: "Admins only." } };
 
   if (action === "list") {
-    const all = users.list().map(view).sort((a, b) => (a.approved - b.approved) || String(b.created).localeCompare(String(a.created)));
+    const all = (await users.list()).map(view).sort((a, b) => (a.approved - b.approved) || String(b.created).localeCompare(String(a.created)));
     return { status: 200, body: { users: all, links: links() } };
   }
-  const target = users.get(input.username);
+  const target = await users.get(input.username);
   if (!target) return { status: 404, body: { error: "No such user." } };
   if (users.isAdmin(target)) return { status: 400, body: { error: "Admin accounts can't be changed here." } };
 
-  if (action === "approve") { users.update(target.username, { approved: true, approvedAt: new Date().toISOString() }); return { status: 200, body: { ok: true } }; }
-  if (action === "revoke") { users.update(target.username, { approved: false, google: null }); return { status: 200, body: { ok: true } }; }
-  if (action === "delete") { users.remove(target.username); return { status: 200, body: { ok: true } }; }
+  if (action === "approve") { await users.update(target.username, { approved: true, approvedAt: new Date().toISOString() }); return { status: 200, body: { ok: true } }; }
+  if (action === "revoke") { await users.update(target.username, { approved: false, google: null }); return { status: 200, body: { ok: true } }; }
+  if (action === "delete") { await users.remove(target.username); return { status: 200, body: { ok: true } }; }
   return { status: 404, body: { error: "Unknown action" } };
 }
 

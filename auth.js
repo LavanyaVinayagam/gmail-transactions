@@ -174,7 +174,7 @@ async function handle(action, input, client) {
   if (action === "options") return { status: 200, body: { smsAvailable: !!c.sms } };
 
   if (action === "login") {
-    const user = users.get(input.username);
+    const user = await users.get(input.username);
     const okPass = checkPassword(input.password || "", user ? user.passHash : DUMMY_HASH);
     if (!user || !okPass) { noteFail(client); return { status: 401, body: { error: "Wrong username or password." } }; }
     const pending = sign({ k: "pending", u: user.username, exp: Date.now() + PENDING_MIN * 60000 }, c.secret);
@@ -192,14 +192,14 @@ async function handle(action, input, client) {
   if (action === "sms") {
     const p = verify(input.pending, c.secret, "pending");
     if (!p) return { status: 401, body: { error: "Session expired. Sign in again." } };
-    const to = smsTarget(c, users.get(p.u));
+    const to = smsTarget(c, await users.get(p.u));
     if (!to) return { status: 400, body: { error: "SMS is not set up." } };
     return { status: 200, body: { smsToken: await textCode(c, p.u, to, "login"), sentTo: maskPhone(to) } };
   }
 
   if (action === "verify") {
     const p = verify(input.pending, c.secret, "pending");
-    const user = p && users.get(p.u);
+    const user = p && await users.get(p.u);
     if (!user) return { status: 401, body: { error: "Session expired. Sign in again." } };
     const code = String(input.code || "").replace(/\s/g, "");
     const ok = (user.totpSecret && checkTotp(code, user.totpSecret)) ||
@@ -224,7 +224,7 @@ async function handle(action, input, client) {
     if (method === "sms" && !phone) return { status: 400, body: { error: "Enter your mobile number to get codes by SMS." } };
     if (phone && !PHONE_RE.test(phone)) return { status: 400, body: { error: "Mobile number must include the country code, e.g. +919876543210." } };
     if (method === "sms" && !c.sms) return { status: 400, body: { error: "SMS codes are not available yet. Choose the authenticator app." } };
-    if (users.get(username)) return { status: 409, body: { error: "That username is taken. Choose another." } };
+    if (await users.get(username)) return { status: 409, body: { error: "That username is taken. Choose another." } };
 
     const user = { username, passHash: hashPassword(password), gmail, phone: phone || null, method, totpSecret: null };
     if (method === "sms") {
@@ -248,7 +248,7 @@ async function handle(action, input, client) {
       ? !!input.smsToken && smsCodeOk(c, input.smsToken, `signup:${u.username}`, code)
       : checkTotp(code, u.totpSecret);
     if (!ok) { noteFail(client); return { status: 401, body: { error: u.method === "sms" ? "Wrong or expired code." : "Wrong code. Check you scanned the new QR code." } }; }
-    if (!users.create({ ...u, approved: false })) return { status: 409, body: { error: "That username was just taken. Start again with another." } };
+    if (!(await users.create({ ...u, approved: false }))) return { status: 409, body: { error: "That username was just taken. Start again with another." } };
     fails.delete(client);
     return startSession(c, u.username);
   }
@@ -258,14 +258,13 @@ async function handle(action, input, client) {
 }
 
 /** The signed-in username for this request's cookie, or null. */
-function sessionUser(cookieHeader) {
+async function sessionUser(cookieHeader) {
   const m = /(?:^|;\s*)tx_session=([^;]+)/.exec(cookieHeader || "");
-  try {
-    const p = m && verify(decodeURIComponent(m[1]), cfg().secret, "session");
-    return p && p.u && users.get(p.u) ? p.u : null;
-  } catch { return null; }
+  let p;
+  try { p = m && verify(decodeURIComponent(m[1]), cfg().secret, "session"); } catch { return null; }
+  return p && p.u && (await users.get(p.u)) ? p.u : null;
 }
-const isSignedIn = (cookieHeader) => !!sessionUser(cookieHeader);
+const isSignedIn = async (cookieHeader) => !!(await sessionUser(cookieHeader));
 function cookieHeader({ value, maxAge }, secure) {
   return `tx_session=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? "; Secure" : ""}`;
 }
